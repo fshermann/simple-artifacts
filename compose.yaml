@@ -1,0 +1,39 @@
+services:
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Run python scripts/local_env.py}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run python scripts/local_env.py}
+    volumes:
+      - objects:/data
+    restart: unless-stopped
+  server:
+    build: .
+    command: ["sh", "-c", "python -m server.seed /data/demo.db && exec python -m server"]
+    depends_on: [minio]
+    restart: unless-stopped
+    environment:
+      ARTIFACT_TOKEN: ${ARTIFACT_TOKEN:?Run python scripts/local_env.py}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/catalog.db}
+      SOURCE_DATABASE_URL: ${SOURCE_DATABASE_URL:-sqlite:///file:/data/demo.db?mode=ro&uri=true}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-artifacts}
+      S3_ADDRESSING_STYLE: ${S3_ADDRESSING_STYLE:-path}
+      CREATE_BUCKET: ${CREATE_BUCKET:-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-${MINIO_ROOT_USER}}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD}}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+    volumes:
+      - databases:/data
+    ports:
+      - '127.0.0.1:8000:8000'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+volumes:
+  objects:
+  databases:
